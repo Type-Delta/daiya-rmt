@@ -157,6 +157,7 @@ class PipelineConfig:
     language_hint: str
     text_column: str
     keep_intermediate: bool
+    reuse_existing: bool
     export_max_workers: int
     export_max_in_flight: int
 
@@ -238,6 +239,11 @@ class PipelineConfig:
             language_hint=_str("DAIYA_LANGUAGE_HINT", "mixed"),
             text_column=_str("DAIYA_TEXT_COLUMN", "text"),
             keep_intermediate=_bool(os.getenv("DAIYA_KEEP_INTERMEDIATE"), False),
+            # Opt-in resume.  Off by default because work-dir artifacts are named
+            # by source path and chunk index, not by segmentation content: after a
+            # segmentation config change, index N is a different window and reuse
+            # would silently pair stale audio with a fresh plan.
+            reuse_existing=_bool(os.getenv("DAIYA_REUSE_EXISTING"), False),
             export_max_workers=_positive_int("DAIYA_EXPORT_MAX_WORKERS", 4),
             export_max_in_flight=_positive_int("DAIYA_EXPORT_MAX_IN_FLIGHT", 4),
         )

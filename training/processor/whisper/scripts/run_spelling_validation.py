@@ -9,6 +9,7 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
+import sys
 import tempfile
 from typing import Any, Callable, Iterable, Iterator
 
@@ -39,6 +40,12 @@ def _rows(path: Path) -> Iterable[dict[str, Any]]:
             if not isinstance(row, dict):
                 raise ValueError(f"{path}:{line_number}: expected an object")
             yield row
+
+
+def _row_count(path: Path) -> int:
+    """Count records up front so row progress can be reported as a percentage."""
+    with path.open(encoding="utf-8") as handle:
+        return sum(1 for line in handle if line.strip())
 
 
 def _allowlist(path: Path | None) -> frozenset[str]:
@@ -230,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allowlist", type=Path, help="UTF-8 known terms, one per line")
     parser.add_argument("--review-threshold", type=float, default=0.2)
     parser.add_argument("--min-issues", type=int, default=1)
-    parser.add_argument("--workers", type=int, default=1, help="processes used for record validation")
+    parser.add_argument("--workers", type=int, default=4, help="processes used for record validation")
     parser.add_argument(
         "--max-in-flight",
         type=int,
@@ -286,12 +293,21 @@ def main(argv: list[str] | None = None) -> int:
             workers=args.workers,
             max_in_flight=max_in_flight,
         )
+    total = _row_count(args.metadata)
     count = 0
 
     def counted_results() -> Iterator[dict[str, Any]]:
         nonlocal count
+        last_percent = -1
         for result in results:
             count += 1
+            # Progress goes to stderr so stdout stays a single machine-readable
+            # summary. Emitting only when the whole percent changes keeps a large
+            # dataset from flooding the job log while still moving the bar.
+            percent = min(100, count * 100 // total) if total else 100
+            if percent != last_percent:
+                print(f"validated {count}/{total} rows ({percent}%)", file=sys.stderr, flush=True)
+                last_percent = percent
             yield result
 
     _atomic_jsonl(counted_results(), args.output)

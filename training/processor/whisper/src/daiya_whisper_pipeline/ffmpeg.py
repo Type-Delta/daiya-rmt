@@ -49,23 +49,26 @@ def normalize_audio_file(path: Path, config: PipelineConfig) -> NormalizedAudio:
     source_id = _source_id(path)
     output = out_dir / f"{source_id}.wav"
 
-    cmd = [
-        config.ffmpeg_bin,
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-y",
-        "-i",
-        str(path),
-        "-vn",
-        "-ac",
-        str(config.channels),
-        "-ar",
-        str(config.sample_rate),
-        "-c:a",
-        config.audio_codec,
-    ]
-    _run_ffmpeg_atomic(cmd, output)
+    # Publication is atomic, so anything already at the destination is a complete
+    # file and can be reused verbatim when resuming an interrupted run.
+    if not (config.reuse_existing and output.exists()):
+        cmd = [
+            config.ffmpeg_bin,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(path),
+            "-vn",
+            "-ac",
+            str(config.channels),
+            "-ar",
+            str(config.sample_rate),
+            "-c:a",
+            config.audio_codec,
+        ]
+        _run_ffmpeg_atomic(cmd, output)
     try:
         duration_seconds: float | None = float(sf.info(output).duration)
     except RuntimeError:
@@ -102,6 +105,8 @@ def normalize_audio_files(paths: list[Path], config: PipelineConfig) -> list[Nor
 
 
 def _export_interval(source: Path, destination: Path, start: float, end: float, config: PipelineConfig) -> None:
+    if config.reuse_existing and destination.exists():
+        return
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Never concatenate VAD islands.  Doing so deleted short pauses and any
     # VAD false-negative gap from the audio seen by the labeler.  A Chunk is a

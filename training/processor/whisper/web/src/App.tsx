@@ -49,6 +49,7 @@ type ValidationSetup = {
   expectedScripts: string;
   reviewThreshold: string;
   minIssues: string;
+  workers: string;
   allowlist: string;
   japaneseDictionary: string;
   englishDictionary: string;
@@ -161,6 +162,7 @@ const EMPTY_VALIDATION: ValidationSetup = {
   expectedScripts: "thai,latin",
   reviewThreshold: "0.2",
   minIssues: "1",
+  workers: "4",
   allowlist: "",
   japaneseDictionary: "",
   englishDictionary: "",
@@ -1815,6 +1817,12 @@ function ValidationForm({ controller }: { controller: AppController }) {
           }
         />
       </div>
+      <TextField
+        label="Spelling workers (CPU-bound, 1-32)"
+        value={validation.workers}
+        onChange={(workers) => changeValidation({ ...validation, workers })}
+        placeholder="4"
+      />
       <details>
         <summary>Optional Japanese, English, and allowlist paths</summary>
         <TextField

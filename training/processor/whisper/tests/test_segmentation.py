@@ -32,6 +32,7 @@ def _config(tmp_path: Path, **updates: object) -> SimpleNamespace:
         "sample_rate": 16000,
         "audio_codec": "pcm_s16le",
         "ffmpeg_bin": "ffmpeg",
+        "reuse_existing": False,
     }
     values.update(updates)
     return SimpleNamespace(**values)

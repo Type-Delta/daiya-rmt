@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from itertools import count
 import json
 import sys
 import tempfile
@@ -168,6 +169,36 @@ class ServerTests(unittest.TestCase):
 
     def test_relative_ui_paths_are_resolved_from_the_project_root(self) -> None:
         self.assertEqual(as_path("AGENTS.md", label="fixture", directory=False), Path(__file__).resolve().parents[4] / "AGENTS.md")
+
+    def test_validation_worker_count_is_forwarded_and_bounded(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            audio = root / "audio"
+            audio.mkdir()
+            metadata = audio / "metadata.jsonl"
+            metadata.write_text(json.dumps({"file_name": "clip.wav", "text": "label"}) + "\n", encoding="utf-8")
+
+            counter = count()
+
+            def job(**extra: object) -> list[list[str]]:
+                # Each build publishes a run directory, so every call needs a
+                # fresh output root of its own.
+                payload = {
+                    "metadataPath": str(metadata),
+                    "audioRoot": str(audio),
+                    "outputRoot": str(root / f"validation-{next(counter)}"),
+                    **extra,
+                }
+                return build_validation_job(payload)[1]
+
+            spell_command = job(workers=8)[0]
+            self.assertEqual(spell_command[spell_command.index("--workers") + 1], "8")
+            # An unset count keeps the script's own default rather than pinning one worker.
+            default_command = job()[0]
+            self.assertEqual(default_command[default_command.index("--workers") + 1], "4")
+            for invalid in (0, 33, "many"):
+                with self.assertRaisesRegex(RequestError, "worker count"):
+                    job(workers=invalid)
 
     def test_validation_and_review_targets_must_be_separate_and_fresh(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

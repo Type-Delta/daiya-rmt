@@ -62,7 +62,7 @@ export interface WorkbenchConfig {
   autoLabel: { inputDir: string; outputDir: string; workDir: string; noOverlapFilter: boolean };
   validation: {
     metadataPath: string; audioRoot: string; outputRoot: string; datasetVersion: string; thaiEngine: string;
-    expectedScripts: string; reviewThreshold: string; minIssues: string; allowlist: string;
+    expectedScripts: string; reviewThreshold: string; minIssues: string; workers: string; allowlist: string;
     japaneseDictionary: string; englishDictionary: string;
   };
   review: { metadataPath: string; manifestPath: string; audioRoot: string; reviewRoot: string; reviewer: string };

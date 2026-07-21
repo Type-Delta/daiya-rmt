@@ -24,6 +24,7 @@ def _config(**values: object) -> SimpleNamespace:
         "sample_rate": 16000,
         "audio_codec": "pcm_s16le",
         "ffmpeg_bin": "ffmpeg",
+        "reuse_existing": False,
         "llm_context_max_chars": 100,
         "llm_max_workers": 4,
         "llm_max_in_flight": 2,
@@ -123,6 +124,34 @@ def test_ffmpeg_atomic_command_uses_wav_temporary_output(
     assert len(commands) == 2
     assert normalized.normalized_path.read_bytes() == b"wav"
     assert normalized_again.normalized_path == normalized.normalized_path
+
+
+def test_reuse_existing_skips_finished_normalize_and_chunk_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config(work_dir=tmp_path / "work", reuse_existing=True)
+    source_path = tmp_path / "input.wav"
+    source_path.write_bytes(b"source")
+    commands: list[list[str]] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> None:
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"wav")
+
+    monkeypatch.setattr(ffmpeg_module.subprocess, "run", fake_run)
+    first = ffmpeg_module.normalize_audio_file(source_path, config)
+    second = ffmpeg_module.normalize_audio_file(source_path, config)
+
+    assert len(commands) == 1, "second normalize must reuse the finished file"
+    assert second.normalized_path == first.normalized_path
+    assert first.normalized_path.read_bytes() == b"wav"
+
+    # _chunk() already published chunk_path, so its export must be skipped
+    # instead of re-cut (fake_run would otherwise overwrite it with b"wav").
+    chunk = _chunk(tmp_path, 0)
+    ffmpeg_module.export_chunk(chunk, config)
+    assert len(commands) == 1
+    assert chunk.chunk_path.read_bytes() == b"audio-0-0"
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")

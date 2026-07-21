@@ -102,6 +102,7 @@ def web_configuration() -> dict[str, Any]:
             "expectedScripts": environment.get("DAIYA_VALIDATION_EXPECTED_SCRIPTS", "thai,latin"),
             "reviewThreshold": environment.get("DAIYA_VALIDATION_REVIEW_THRESHOLD", "0.2"),
             "minIssues": environment.get("DAIYA_VALIDATION_MIN_ISSUES", "1"),
+            "workers": environment.get("DAIYA_VALIDATION_WORKERS", "4"),
             "allowlist": configured_optional_path(environment, "DAIYA_VALIDATION_ALLOWLIST"),
             "japaneseDictionary": environment.get("DAIYA_VALIDATION_JAPANESE_DICTIONARY", ""),
             "englishDictionary": configured_optional_path(environment, "DAIYA_VALIDATION_ENGLISH_DICTIONARY"),
@@ -891,6 +892,21 @@ def build_auto_label_job(payload: dict[str, Any]) -> tuple[str, list[list[str]],
     return "Auto-label audio", [command], {"metadataPath": project_relative_path(output_dir / "metadata.jsonl"), "audioRoot": project_relative_path(output_dir)}
 
 
+def _validation_workers(value: object) -> int:
+    """Spelling is CPU-bound, so the worker count is exposed instead of pinned."""
+    if value is None or not str(value).strip():
+        return 4
+    try:
+        workers = int(str(value).strip())
+    except ValueError as exc:
+        raise RequestError("Spelling worker count must be a whole number.") from exc
+    # Each worker spawns a process that loads its own tokenizer and dictionaries,
+    # so an accidental large value is a memory problem rather than a speedup.
+    if not 1 <= workers <= 32:
+        raise RequestError("Spelling worker count must be between 1 and 32.")
+    return workers
+
+
 def build_validation_job(payload: dict[str, Any]) -> tuple[str, list[list[str]], dict[str, str]]:
     metadata = as_path(payload.get("metadataPath"), label="metadata JSONL", directory=False)
     audio_root = as_path(payload.get("audioRoot"), label="audio root", directory=True)
@@ -907,6 +923,7 @@ def build_validation_job(payload: dict[str, Any]) -> tuple[str, list[list[str]],
     english = payload.get("englishDictionary")
     if thai_engine not in {"pn", "symspellpy", "phunspell", "none"}:
         raise RequestError("Thai spellcheck engine is not supported.")
+    workers = _validation_workers(payload.get("workers"))
     spell_command = ["uv", "run", "--directory", str(WHISPER_ROOT), "--extra", "spelling", "python", str(WHISPER_ROOT / "scripts" / "run_spelling_validation.py"), str(metadata), str(spelling)]
     if thai_engine != "none":
         spell_command += ["--thai-engine", thai_engine]
@@ -918,7 +935,7 @@ def build_validation_job(payload: dict[str, Any]) -> tuple[str, list[list[str]],
         raise RequestError("Enable at least one spellcheck engine.")
     if payload.get("allowlist"):
         spell_command += ["--allowlist", str(as_path(payload["allowlist"], label="allowlist", directory=False))]
-    spell_command += ["--review-threshold", str(payload.get("reviewThreshold") or 0.2), "--min-issues", str(payload.get("minIssues") or 1)]
+    spell_command += ["--review-threshold", str(payload.get("reviewThreshold") or 0.2), "--min-issues", str(payload.get("minIssues") or 1), "--workers", str(workers)]
     dataset_version = str(payload.get("datasetVersion") or f"local-{datetime.now().date().isoformat()}")
     manifest_command = ["uv", "run", "--directory", str(WHISPER_ROOT), "--extra", "spelling", "python", str(WHISPER_ROOT / "scripts" / "build_candidate_manifest.py"), str(metadata), str(audio_root), str(manifest), "--dataset-version", dataset_version, "--spelling-results", str(spelling), "--spelling-review-threshold", str(payload.get("reviewThreshold") or 0.2), "--spelling-min-issues", str(payload.get("minIssues") or 1)]
     scripts = payload.get("expectedScripts")

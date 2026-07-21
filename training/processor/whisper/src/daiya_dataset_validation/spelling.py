@@ -183,6 +183,12 @@ class PyThaiNLPChecker:
     """Optional PyThaiNLP tokenizer + spelling-engine adapter."""
 
     language = "thai"
+    # PyThaiNLP's Norvig engine materializes the whole edit-distance-2 set, whose
+    # size grows with the square of the token length, so one unsegmentable token
+    # (e.g. a repetition-loop label) exhausts memory before it can be scored.
+    # Real Thai words stop well short of this; anything longer is reported as
+    # suspicious rather than silently dropped, so degenerate labels stay visible.
+    max_token_chars = 30
 
     def __init__(self, engine: str = "pn") -> None:
         try:
@@ -216,7 +222,14 @@ class PyThaiNLPChecker:
             for token in self._tokenize(text, engine="newmm", keep_whitespace=False)
             if len(token) >= 2 and token.strip() and any(_script_name(char) == "thai" for char in token)
         ]
-        issues = [issue for token in tokens if (issue := self._check_token(token)) is not None]
+        issues: list[SpellingIssue] = []
+        for token in tokens:
+            if len(token) > self.max_token_chars:
+                issues.append(SpellingIssue("thai", self.name, token, ()))
+                continue
+            issue = self._check_token(token)
+            if issue is not None:
+                issues.append(issue)
         return SpanCheckResult(len(tokens), tuple(issues))
 
 

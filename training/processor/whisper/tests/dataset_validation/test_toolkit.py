@@ -117,6 +117,31 @@ class ToolkitTests(unittest.TestCase):
         self.assertIs(first, second)
         self.assertEqual(calls, ["correct:fixture:ผิด", "spell:fixture:ผิด"])
 
+    def test_thai_checker_reports_oversized_token_without_scoring_it(self) -> None:
+        checker = PyThaiNLPChecker.__new__(PyThaiNLPChecker)
+        checker.engine = "fixture"
+        checker.name = "fixture-thai"
+        checker._token_cache = {}
+        pathological = "ๆ" * (PyThaiNLPChecker.max_token_chars + 1)
+        scored: list[str] = []
+
+        def correct(token: str, *, engine: str) -> str:
+            scored.append(token)
+            return token
+
+        checker._correct = correct
+        checker._spell = lambda token, *, engine: []
+        checker._tokenize = lambda text, engine=None, keep_whitespace=None: [pathological, "ผิด"]
+
+        result = checker.check(pathological + "ผิด")
+
+        # The oversized token never reaches the quadratic edit-distance engine ...
+        self.assertEqual(scored, ["ผิด"])
+        # ... but stays counted and flagged so a degenerate label is still visible.
+        self.assertEqual(result.checked_units, 2)
+        self.assertEqual([issue.unit for issue in result.issues], [pathological])
+        self.assertEqual(result.issues[0].suggestions, ())
+
     def test_correction_requires_grounded_provenance(self) -> None:
         with self.assertRaises(ValueError):
             ProposedLabel("replacement", "alignment", (), Confidence(0.9, "held-out calibration", True))
